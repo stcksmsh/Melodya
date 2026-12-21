@@ -65,7 +65,7 @@ interface PendingNote {
  */
 export class Judge {
   /** Unjudged notes in due order. */
-  readonly #pending: PendingNote[];
+  #pending: PendingNote[];
   /** The run's windows, each widened by the tolerance so that every comparison agrees. */
   readonly #limits: TimingWindows;
   readonly #noteCount: number;
@@ -98,9 +98,9 @@ export class Judge {
     assertPitch(event.pitch);
     const judgements = this.advance(event.timeMs);
     if (event.kind === 'on') {
-      const hit = this.#match(event);
-      if (hit) judgements.push(hit);
-      else this.#extras++;
+      const hits = this.#match(event);
+      if (hits.length === 0) this.#extras++;
+      judgements.push(...hits);
     }
     return judgements;
   }
@@ -127,8 +127,11 @@ export class Judge {
     };
   }
 
-  /** Takes the nearest pending note of the event's pitch; the earlier one on a tie. */
-  #match({ pitch, timeMs }: NoteEvent): Judgement | undefined {
+  /**
+   * Takes the nearest pending note of the event's pitch, the earlier one on a tie, and every
+   * note in unison with it: a piano has one key for them, so one press plays them all.
+   */
+  #match({ pitch, timeMs }: NoteEvent): Judgement[] {
     let nearest: PendingNote | undefined;
     let errorMs = Infinity;
     for (const note of this.#pending) {
@@ -139,11 +142,15 @@ export class Judge {
         errorMs = error;
       }
     }
-    if (!nearest) return undefined;
-    this.#pending.splice(this.#pending.indexOf(nearest), 1);
+    if (!nearest) return [];
+    const { dueMs } = nearest;
+    const unison = this.#pending.filter(
+      (note) => note.pitch === pitch && Math.abs(note.dueMs - dueMs) <= TOLERANCE_MS,
+    );
+    this.#pending = this.#pending.filter((note) => !unison.includes(note));
     const grade = this.#gradeOf(Math.abs(errorMs));
-    this.#counts[grade]++;
-    return { noteId: nearest.id, grade, errorMs };
+    this.#counts[grade] += unison.length;
+    return unison.map(({ id }) => ({ noteId: id, grade, errorMs }));
   }
 
   /** Grade for an absolute error already known to be within the `ok` window. */
