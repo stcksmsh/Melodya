@@ -12,6 +12,7 @@ clean = "npm run clean"
 [slop]
 
 [slice]
+max_in_flight = 3
 
 [done]
 branch_prefix = "claude/"
