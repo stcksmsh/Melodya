@@ -138,7 +138,7 @@ None of these exist yet. The play screen needs them; each path is filled in when
 - Cursor: planned; a vertical line in `cursor`, behind the notes, the full height of the system. Moves steadily with the music, not from note to note.
 - Grade mark: planned; the five marks above, each with a text name for screen readers. Used in the lanes, on the staff and beside the counts in the result, where it doubles as the legend.
 - Button: planned; filled (`accent`, at most one on a screen) for the next action, such as "Play" or "Play again"; outlined (`border`) for everything else, such as "Stop".
-- Input status: planned; one line in the header that names the connected keyboard or says that none is connected. Never a dialog, and never colour alone.
+- Input status: planned; one line in the header that names the input in use, a MIDI keyboard or the computer's own keys, or says that none is ready. Never a dialog, and never colour alone.
 - Result panel: planned; accuracy in `glance`, then the five counts, each with its mark and name, then "Play again". Takes the header's place above the score, which stays on screen with every mark and scrolls freely.
 
 ## Golden screens
