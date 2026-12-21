@@ -8,6 +8,7 @@ class FakePort extends FakeTarget {
   constructor(
     readonly id: string,
     readonly type = 'input',
+    readonly name: string | null = 'Keys',
   ) {
     super();
   }
@@ -171,5 +172,109 @@ describe('midiInput', () => {
     );
     run.stop();
     await expect(run.ready).resolves.toBeUndefined();
+  });
+});
+
+async function watched(access: FakeAccess) {
+  const lists: string[][] = [];
+  const events: NoteEvent[] = [];
+  const run = midiInput(
+    async () => access,
+    (names) => lists.push(names),
+  )(1000, (event) => events.push(event));
+  await run.ready;
+  return { run, lists, events };
+}
+
+const port = (id: string, name: string | null) => new FakePort(id, 'input', name);
+
+describe('midiInput connected inputs', () => {
+  it('reports the one device present at the start, once', async () => {
+    const access = new FakeAccess(port('a', 'Piano'));
+    const { lists } = await watched(access);
+    access.change(new FakePort('out', 'output', 'Synth'), 'connected', 1010);
+    expect(lists).toStrictEqual([['Piano']]);
+  });
+
+  it('reports an empty list when there is no device', async () => {
+    const { lists } = await watched(new FakeAccess());
+    expect(lists).toStrictEqual([[]]);
+  });
+
+  it('reports a plug and an unplug once each, however many events fire', async () => {
+    const access = new FakeAccess();
+    const { lists } = await watched(access);
+    const piano = port('a', 'Piano');
+    access.change(piano, 'connected', 1010);
+    access.change(piano, 'connected', 1011);
+    expect(lists).toStrictEqual([[], ['Piano']]);
+    access.change(piano, 'disconnected', 1020);
+    access.change(piano, 'disconnected', 1021);
+    expect(lists).toStrictEqual([[], ['Piano'], []]);
+  });
+
+  it('calls a port with a null or empty name "MIDI keyboard"', async () => {
+    const { lists } = await watched(new FakeAccess(port('a', null), port('b', '')));
+    expect(lists).toStrictEqual([['MIDI keyboard', 'MIDI keyboard']]);
+  });
+
+  it('lists both of two devices with the same name', async () => {
+    const second = port('b', 'Piano');
+    const access = new FakeAccess(port('a', 'Piano'), second);
+    const { lists } = await watched(access);
+    access.change(second, 'disconnected', 1010);
+    expect(lists).toStrictEqual([['Piano', 'Piano'], ['Piano']]);
+  });
+
+  it('reports a replugged device gone, then back, and hears it again', async () => {
+    const piano = port('a', 'Piano');
+    const access = new FakeAccess(piano);
+    const { lists, events } = await watched(access);
+    access.change(piano, 'disconnected', 1010);
+    access.change(piano, 'connected', 1020);
+    piano.send(1030, 0x90, 60, 90);
+    expect(lists).toStrictEqual([['Piano'], [], ['Piano']]);
+    expect(events).toStrictEqual([{ pitch: 60, timeMs: 30, kind: 'on', velocity: 90 }]);
+  });
+
+  it('reports nothing after stop', async () => {
+    const piano = port('a', 'Piano');
+    const access = new FakeAccess(piano);
+    const { run, lists } = await watched(access);
+    run.stop();
+    access.change(piano, 'disconnected', 1010);
+    access.change(port('b', 'Organ'), 'connected', 1020);
+    expect(lists).toStrictEqual([['Piano']]);
+  });
+
+  it('reports nothing when a release during an unplug stops the run', async () => {
+    const piano = port('a', 'Piano');
+    const access = new FakeAccess(piano);
+    const lists: string[][] = [];
+    const run = midiInput(
+      async () => access,
+      (names) => lists.push(names),
+    )(1000, (event) => {
+      if (event.kind === 'off') run.stop();
+    });
+    await run.ready;
+    piano.send(1001, 0x90, 60, 90);
+    access.change(piano, 'disconnected', 1010);
+    expect(lists).toStrictEqual([['Piano']]);
+  });
+
+  it('reports nothing when stopped while the permission prompt is open', async () => {
+    const access = new FakeAccess(port('a', 'Piano'));
+    let grant: (access: FakeAccess) => void = () => {};
+    const prompt = new Promise<FakeAccess>((resolve) => (grant = resolve));
+    const lists: string[][] = [];
+    const run = midiInput(
+      () => prompt,
+      (names) => lists.push(names),
+    )(0, () => {});
+    run.stop();
+    grant(access);
+    await run.ready;
+    expect(lists).toEqual([]);
   });
 });

@@ -8,7 +8,19 @@
 import { assertPitch } from './pitch';
 
 export { DEFAULT_WINDOWS, Judge } from './judge';
-export type { ChartNote, Grade, Judgement, RunSettings, Summary, TimingWindows } from './judge';
+export type {
+  ChartNote,
+  Extra,
+  Grade,
+  Hit,
+  Judgement,
+  Miss,
+  RunSettings,
+  Summary,
+  TimingWindows,
+} from './judge';
+export { MISTIMED_LIMIT_MS, reportRun } from './report';
+export type { Mistimed, NoteOutcome, Report, ReportTotals, Unplayed } from './report';
 
 /** A note played by the user, from any input (MIDI, keyboard, touch, microphone). */
 export interface NoteEvent {
