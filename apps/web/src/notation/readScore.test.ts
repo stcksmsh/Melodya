@@ -111,7 +111,7 @@ describe('Ode to Joy', () => {
     expect(new Set(song.svgNoteIds.values()).size).toBe(103);
   });
 
-  it('gives accuracy 1 when it is played perfectly', () => {
+  it('counts every note in time when it is played perfectly', () => {
     const events = song.chart
       .flatMap(({ pitch, startMs, durationMs }): NoteEvent[] => [
         { pitch, timeMs: startMs, kind: 'on', velocity: 80 },
@@ -127,7 +127,7 @@ describe('Ode to Joy', () => {
       ok: 0,
       miss: 0,
       extras: 0,
-      accuracy: 1,
+      inTime: 1,
     });
   });
 

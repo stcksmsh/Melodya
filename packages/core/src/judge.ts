@@ -27,7 +27,7 @@ export const DEFAULT_WINDOWS: TimingWindows = Object.freeze({ perfect: 50, good:
  * Slack for comparing times. Dividing by the speed rounds the due time, which could
  * otherwise push a press that is exactly on an inclusive bound just outside it.
  */
-const TOLERANCE_MS = 1e-6;
+export const TOLERANCE_MS = 1e-6;
 
 export interface RunSettings {
   /** Playback speed: 1 (the default) is the written tempo, 0.5 is half speed. */
@@ -36,24 +36,42 @@ export interface RunSettings {
   readonly windows?: TimingWindows;
 }
 
-export interface Judgement {
+/** A chart note played within the windows. */
+export interface Hit {
   readonly noteId: string;
-  readonly grade: Grade;
-  /** Signed timing error in real milliseconds, negative when early. Absent for a miss. */
-  readonly errorMs?: number;
+  readonly grade: Exclude<Grade, 'miss'>;
+  /** Signed timing error in real milliseconds, negative when early. */
+  readonly errorMs: number;
 }
+
+/** A chart note whose last chance passed. */
+export interface Miss {
+  readonly noteId: string;
+  readonly grade: 'miss';
+}
+
+/** A press that matched no chart note. */
+export interface Extra {
+  readonly grade: 'extra';
+  readonly pitch: number;
+  /** Real milliseconds since the run started. */
+  readonly timeMs: number;
+}
+
+export type Judgement = Hit | Miss | Extra;
 
 /** Number of notes per grade, plus the totals for the run so far. */
 export interface Summary extends Readonly<Record<Grade, number>> {
   /** Presses that matched no chart note. */
   readonly extras: number;
-  /** 0 to 1, over every chart note (judged or not) and every extra. */
-  readonly accuracy: number;
+  /** Share of the notes judged so far that were hit, 0 to 1. Undefined while none is judged. */
+  readonly inTime: number | undefined;
 }
 
-interface PendingNote {
+export interface DueNote {
   readonly id: string;
   readonly pitch: number;
+  /** Real milliseconds since the run started. */
   readonly dueMs: number;
 }
 
@@ -65,10 +83,9 @@ interface PendingNote {
  */
 export class Judge {
   /** Unjudged notes in due order. */
-  #pending: PendingNote[];
+  #pending: DueNote[];
   /** The run's windows, each widened by the tolerance so that every comparison agrees. */
   readonly #limits: TimingWindows;
-  readonly #noteCount: number;
   readonly #counts: Record<Grade, number> = { perfect: 0, good: 0, ok: 0, miss: 0 };
   #extras = 0;
   // Presses before time 0 are valid, so the run has no earliest time.
@@ -76,21 +93,13 @@ export class Judge {
 
   constructor(chart: readonly ChartNote[], settings: RunSettings = {}) {
     const { speed = 1, windows = DEFAULT_WINDOWS } = settings;
-    if (!Number.isFinite(speed) || speed <= 0) {
-      throw new RangeError(`Speed must be finite and above 0, got ${speed}`);
-    }
     assertWindows(windows);
-    assertChart(chart);
     this.#limits = {
       perfect: windows.perfect + TOLERANCE_MS,
       good: windows.good + TOLERANCE_MS,
       ok: windows.ok + TOLERANCE_MS,
     };
-    this.#noteCount = chart.length;
-    // The id breaks ties so that the order of the input never changes the result.
-    this.#pending = [...chart]
-      .sort((a, b) => a.startMs - b.startMs || (a.id < b.id ? -1 : 1))
-      .map(({ id, pitch, startMs }) => ({ id, pitch, dueMs: startMs / speed }));
+    this.#pending = dueNotes(chart, speed);
   }
 
   /** Advances to the event's time, then grades it if it starts a note. */
@@ -99,8 +108,11 @@ export class Judge {
     const judgements = this.advance(event.timeMs);
     if (event.kind === 'on') {
       const hits = this.#match(event);
-      if (hits.length === 0) this.#extras++;
       judgements.push(...hits);
+      if (hits.length === 0) {
+        this.#extras++;
+        judgements.push({ grade: 'extra', pitch: event.pitch, timeMs: event.timeMs });
+      }
     }
     return judgements;
   }
@@ -118,12 +130,13 @@ export class Judge {
   }
 
   summary(): Summary {
-    const { perfect, good, ok } = this.#counts;
-    const total = this.#noteCount + this.#extras;
+    const { perfect, good, ok, miss } = this.#counts;
+    const hits = perfect + good + ok;
+    const judged = hits + miss;
     return {
       ...this.#counts,
       extras: this.#extras,
-      accuracy: total === 0 ? 1 : (perfect + 0.75 * good + 0.5 * ok) / total,
+      inTime: judged === 0 ? undefined : hits / judged,
     };
   }
 
@@ -131,8 +144,8 @@ export class Judge {
    * Takes the nearest pending note of the event's pitch, the earlier one on a tie, and every
    * note in unison with it: a piano has one key for them, so one press plays them all.
    */
-  #match({ pitch, timeMs }: NoteEvent): Judgement[] {
-    let nearest: PendingNote | undefined;
+  #match({ pitch, timeMs }: NoteEvent): Hit[] {
+    let nearest: DueNote | undefined;
     let errorMs = Infinity;
     for (const note of this.#pending) {
       const error = timeMs - note.dueMs;
@@ -154,10 +167,22 @@ export class Judge {
   }
 
   /** Grade for an absolute error already known to be within the `ok` window. */
-  #gradeOf(distanceMs: number): Grade {
+  #gradeOf(distanceMs: number): Hit['grade'] {
     if (distanceMs <= this.#limits.perfect) return 'perfect';
     return distanceMs <= this.#limits.good ? 'good' : 'ok';
   }
+}
+
+/** The chart's notes with the times they are due at this speed, in due order. */
+export function dueNotes(chart: readonly ChartNote[], speed: number): DueNote[] {
+  if (!Number.isFinite(speed) || speed <= 0) {
+    throw new RangeError(`Speed must be finite and above 0, got ${speed}`);
+  }
+  assertChart(chart);
+  // The id breaks ties so that the order of the input never changes the result.
+  return [...chart]
+    .sort((a, b) => a.startMs - b.startMs || (a.id < b.id ? -1 : 1))
+    .map(({ id, pitch, startMs }) => ({ id, pitch, dueMs: startMs / speed }));
 }
 
 function assertWindows({ perfect, good, ok }: TimingWindows): void {
