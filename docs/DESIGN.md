@@ -117,22 +117,23 @@ notehead shows `surface` through it, so it has the same ratio as the notehead.
 ### Note states
 
 Marks sit at the note. A mark inside the notehead says whether the note was played, and ticks beside
-it say which way the timing was off. On the music, red means missed and nothing else.
+it say which way the timing was off. A green notehead counted as in time, and any other colour did not.
+On the music, red means missed and nothing else.
 
 | State | Notehead colour | Mark | Shown |
 | --- | --- | --- | --- |
 | Not yet played | `text` | None: the notehead as engraved | From the start |
 | In time | `note-right` | Dot in the middle of the notehead | Live |
-| Early | `note-right` | The dot, and one slanted tick to the left | Live |
-| Late | `note-right` | The dot, and one slanted tick to the right | Live |
+| In time, a little early | `note-right` | The dot, and one slanted tick to the left | Live |
+| In time, a little late | `note-right` | The dot, and one slanted tick to the right | Live |
 | Missed | `note-missed` | Cross through the notehead | Live |
 | Mistimed | `note-mistimed` | The dot, and two slanted ticks, left if early and right if late | After the run |
 | Extra | `extra`, no notehead | Empty diamond at the height of the pressed key | Live |
 
 - The dot and cross are cut out of a filled notehead, and drawn in the note's colour inside a hollow one. Neither reaches outside it, so chords stay legible.
 - Only the notehead of a played or missed note changes colour. Stems, beams, accidentals and tied continuations stay in `text`, as do grace notes, which are not graded.
-- In time is the judge's `perfect` or `good`; early and late are its `ok`. The page never shows those three names.
-- Mistimed is a right key pressed too far off for the judge to accept, up to 500 ms either way. During the run it shows as a missed note and an extra. Afterwards the two are joined, and the cross and the diamond give way to the dot and ticks. It then counts as a right note, not as a miss or an extra.
+- In time is every note the judge accepts, up to 150 ms either way. Its `perfect` and `good`, up to 100 ms, get no tick. Its `ok`, from 100 to 150 ms, gets one: a hint about timing, not a penalty. The page never shows those three names.
+- Mistimed is a right key pressed too far off for the judge to accept, up to 500 ms either way. During the run it shows as a missed note and an extra. Afterwards the two are joined, and the cross and the diamond give way to the dot and ticks. It then counts as a right note but not as in time, and no longer as a miss or an extra.
 - A repeated passage uses the same printed notes, so its marks are cleared before the next pass. The result shows the marks of the last pass and counts every pass.
 - Marks appear at once, without animation or sound.
 
@@ -157,9 +158,9 @@ it say which way the timing was off. On the music, red means missed and nothing 
 
 ### Numbers
 
-- Live: notes in time out of the notes passed so far, as a whole percentage. A note has passed once it is played or missed. Before the first one the number is "–". Extras do not change it.
-- Result: "Right notes" and "Notes in time", each out of the notes passed. Right notes include early, late and mistimed ones. Notes in time is the last live number.
-- Under them: the number of extras, and whether the player rushed, dragged or neither, taken from the timing of every right note, mistimed ones included.
+- Live: notes in time, ticked or not, out of the notes passed so far, as a whole percentage. A note has passed once it is played or missed. Before the first one the number is "–". Extras do not change it.
+- Result: "Right notes" and "Notes in time", each out of the notes passed. Right notes are the notes in time plus the mistimed ones. Notes in time is the last live number.
+- Under them: the number of extras, and whether the player rushed, dragged or neither. That comes from the median signed timing error over the right notes, mistimed ones included: early is rushed, late is dragged, and close to zero is neither.
 - A run with no right notes says so plainly, with no word on rushing or dragging.
 
 ### Settings
@@ -203,6 +204,6 @@ None of these exist yet. The play screen needs them; each path is filled in when
 
 No captures exist yet. Each is added once the owner has accepted the screen.
 
-1. Mid-run: planned, no capture yet; two systems in view, notes in time, early, late and missed, one extra, and the live number in the header.
+1. Mid-run: planned, no capture yet; two systems in view, notes in time with and without ticks, a missed note, one extra, and the live number in the header.
 2. Focus mode: planned, no capture yet; the same moment with only the music, the cursor, the title, the input status and "Stop".
 3. Result: planned, no capture yet; two numbers readable from the bench, a mistimed note beside a missed one, one filled button.
