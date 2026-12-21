@@ -4,6 +4,7 @@ export interface MidiPort extends EventTarget {
   readonly id: string;
   readonly type: string;
   readonly state: string;
+  readonly name: string | null;
 }
 
 export interface MidiAccess extends EventTarget {
@@ -22,10 +23,15 @@ export class MidiDeniedError extends Error {
   override readonly name = 'MidiDeniedError';
 }
 
+/**
+ * `onInputs` gets the names of the connected inputs when the input is ready and whenever
+ * that list changes.
+ */
 export function midiInput(
   requestAccess: RequestMidiAccess | undefined = globalThis.navigator?.requestMIDIAccess?.bind(
     globalThis.navigator,
   ),
+  onInputs?: (names: string[]) => void,
 ): InputAdapter {
   return (startMs, onNote) => {
     let stopped = false;
@@ -47,7 +53,18 @@ export function midiInput(
       }
       if (stopped) return;
 
-      const attached = new Map<string, (timeStamp: number) => void>();
+      const attached = new Map<string, { name: string; detach(timeStamp: number): void }>();
+
+      // Browsers fire statechange more than once per device, so only a changed list is passed on.
+      let reported: string | undefined;
+      const report = () => {
+        if (stopped) return;
+        const names = [...attached.values()].map((input) => input.name);
+        const list = JSON.stringify(names);
+        if (list === reported) return;
+        reported = list;
+        onInputs?.(names);
+      };
 
       const attach = (port: MidiPort) => {
         if (attached.has(port.id)) return;
@@ -71,12 +88,15 @@ export function midiInput(
           }
         };
         port.addEventListener('midimessage', onMessage);
-        attached.set(port.id, (timeStamp) => {
-          port.removeEventListener('midimessage', onMessage);
-          attached.delete(port.id);
-          for (const key of held) {
-            if (!stopped) onNote({ pitch: key % 128, timeMs: timeStamp - startMs, kind: 'off' });
-          }
+        attached.set(port.id, {
+          name: port.name || 'MIDI keyboard',
+          detach(timeStamp) {
+            port.removeEventListener('midimessage', onMessage);
+            attached.delete(port.id);
+            for (const key of held) {
+              if (!stopped) onNote({ pitch: key % 128, timeMs: timeStamp - startMs, kind: 'off' });
+            }
+          },
         });
       };
 
@@ -84,18 +104,20 @@ export function midiInput(
         const { port } = event as Event & { port: MidiPort };
         if (port.type !== 'input') return;
         if (port.state === 'connected') attach(port);
-        else attached.get(port.id)?.(event.timeStamp);
+        else attached.get(port.id)?.detach(event.timeStamp);
+        report();
       };
 
       access.addEventListener('statechange', onStateChange);
       detachAll = () => {
         access.removeEventListener('statechange', onStateChange);
         // `stopped` is already set, so detaching sends nothing.
-        for (const detach of attached.values()) detach(0);
+        for (const input of attached.values()) input.detach(0);
       };
       access.inputs.forEach((port) => {
         if (port.state === 'connected') attach(port);
       });
+      report();
     };
 
     return {
