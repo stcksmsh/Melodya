@@ -1,0 +1,60 @@
+# nonslop wiring for Melodya. Agents are blocked from editing this file; only the owner changes it.
+
+[commands]
+# From package.json scripts; CI (.github/workflows/ci.yml) runs lint, typecheck, test and build on every PR.
+install = "npm ci"
+lint = "npm run lint"
+typecheck = "npm run typecheck"
+test = "npm test"
+build = "npm run build"
+clean = "npm run clean"
+
+[slop]
+
+[slice]
+
+[done]
+branch_prefix = "claude/"
+require = ["clean_tree", "pushed", "pr"]
+# CI runs lint, typecheck, test and build on every pull request, so they are not repeated here.
+run = []
+gate_timeout_s = 1800
+auto_clean = false
+min_free_gb = 0
+stop_retries = 2
+
+[verify]
+# A fresh worktree has no node_modules, so install comes first.
+run = ["install", "lint", "typecheck", "test"]
+
+[merge]
+guard = true
+require = ["verify", "review", "ci"]
+allow_no_ci = false
+coordinator = "auto"
+
+[guard]
+secret_read = true
+
+[context]
+
+[state]
+file = "docs/STATE.md"
+
+[env]
+scratch = ".claude/tmp"
+
+[docs]
+
+[commits]
+
+[rules]
+notes = [
+  "Zero running cost is a hard rule: no paid service, no service that needs a payment card, no required server. Practising must work fully offline.",
+  "packages/core stays pure and deterministic: no DOM, no Date.now, no Math.random. Time and input arrive as data, so a replay re-scores identically anywhere.",
+  "Original UI and content only. Do not copy another product's look, text, lessons or songs. A bundled song or sample needs a public-domain or CC licence recorded next to the file.",
+  "A new dependency needs a licence compatible with AGPL-3.0-or-later and a one-line reason in the pull request body.",
+  "No MIDI keyboard is attached for agents. Test input through recorded event fixtures, and say plainly what was not tried on real hardware.",
+  "The web build must keep working under any base path: no absolute asset URLs.",
+  "Set PR bodies with `gh api`; `gh pr edit` fails on this machine.",
+]
