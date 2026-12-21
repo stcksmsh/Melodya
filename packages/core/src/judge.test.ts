@@ -107,13 +107,53 @@ describe('matching', () => {
     ]);
   });
 
-  it('needs one press per hand for the same note in both hands', () => {
-    const chart = [note('l', 60, 1000, { hand: 'left' }), note('r', 60, 1000)];
-    expect(run(chart, [on(60, 1000)]).summary).toMatchObject({ perfect: 1, miss: 1, extras: 0 });
-    expect(run(chart, [on(60, 1000), on(60, 1010)]).judgements).toEqual([
-      { noteId: 'l', grade: 'perfect', errorMs: 0 },
+  it('plays the same note in both hands with one press', () => {
+    const chart = [note('l', 60, 1000, { hand: 'left', durationMs: 900 }), note('r', 60, 1000)];
+    const { judgements, summary } = run(chart, [on(60, 1010)]);
+    expect(judgements).toEqual([
+      { noteId: 'l', grade: 'perfect', errorMs: 10 },
       { noteId: 'r', grade: 'perfect', errorMs: 10 },
     ]);
+    expect(summary).toEqual({ perfect: 2, good: 0, ok: 0, miss: 0, extras: 0, accuracy: 1 });
+  });
+
+  it('plays a unison of three with one press and leaves the rest of the chord', () => {
+    const chart = [note('a', 60, 1000), note('b', 64, 1000), note('c', 60, 1000), note('d', 60, 1000)];
+    const judge = new Judge(chart);
+    expect(judge.play(on(60, 920))).toEqual([
+      { noteId: 'a', grade: 'good', errorMs: -80 },
+      { noteId: 'c', grade: 'good', errorMs: -80 },
+      { noteId: 'd', grade: 'good', errorMs: -80 },
+    ]);
+    expect(judge.play(on(64, 1000))).toEqual([{ noteId: 'b', grade: 'perfect', errorMs: 0 }]);
+    expect(judge.summary()).toMatchObject({ perfect: 1, good: 3, miss: 0, extras: 0 });
+    expect(run(chart, [on(60, 1000), on(64, 1000)]).summary).toMatchObject({
+      perfect: 4,
+      extras: 0,
+      accuracy: 1,
+    });
+  });
+
+  it('counts a second press after a unison as extra unless another note is in reach', () => {
+    const unison = [note('a', 60, 1000), note('b', 60, 1000)];
+    const events = [on(60, 1000), on(60, 1010)];
+    expect(run(unison, events).summary).toMatchObject({ perfect: 2, miss: 0, extras: 1 });
+    const { judgements, summary } = run([...unison, note('c', 60, 1100)], events);
+    expect(judgements[2]).toEqual({ noteId: 'c', grade: 'good', errorMs: -90 });
+    expect(summary).toMatchObject({ perfect: 2, good: 1, miss: 0, extras: 0 });
+  });
+
+  it('needs a press each for notes of one pitch 1 ms apart', () => {
+    const chart = [note('a', 60, 1000), note('b', 60, 1001)];
+    expect(run(chart, [on(60, 1000)]).judgements).toEqual([
+      { noteId: 'a', grade: 'perfect', errorMs: 0 },
+      { noteId: 'b', grade: 'miss' },
+    ]);
+    expect(run(chart, [on(60, 1000), on(60, 1001)]).summary).toMatchObject({
+      perfect: 2,
+      extras: 0,
+      accuracy: 1,
+    });
   });
 
   it('counts a press as extra when its pitch is wrong or its note is already judged', () => {
@@ -150,6 +190,15 @@ describe('misses', () => {
     expect(judge.summary().miss).toBe(1);
     expect(judge.advance(1251)).toEqual([{ noteId: 'b', grade: 'miss' }]);
     expect(judge.advance(5000)).toEqual([]);
+  });
+
+  it('count every note of an unplayed unison', () => {
+    const { judgements, summary } = run([note('a', 60, 1000), note('b', 60, 1000)], []);
+    expect(judgements).toEqual([
+      { noteId: 'a', grade: 'miss' },
+      { noteId: 'b', grade: 'miss' },
+    ]);
+    expect(summary).toMatchObject({ miss: 2, extras: 0, accuracy: 0 });
   });
 
   it('still allows a press after advancing to the last moment of the window', () => {
@@ -228,6 +277,20 @@ describe('bounds that floating point cannot hit exactly', () => {
     expect(new Judge(chart, { speed: 1.1 }).play(on(60, 200))).toEqual([
       { noteId: 'z', grade: 'perfect', errorMs: 200 - 170 / 1.1 },
     ]);
+  });
+
+  it.each([
+    ['the same start', 1100],
+    ['starts a rounding step apart', 1100.0000000000002],
+  ])('judges a unison with an inexact due time as one: %s', (_, startMs) => {
+    const chart = [note('a', 60, 1100), note('b', 60, startMs)];
+    const { judgements, summary } = run(chart, [on(60, 1150)], { speed: 1.1 });
+    const errorMs = 1150 - 1100 / 1.1;
+    expect(judgements).toEqual([
+      { noteId: 'a', grade: 'ok', errorMs },
+      { noteId: 'b', grade: 'ok', errorMs },
+    ]);
+    expect(summary).toMatchObject({ ok: 2, miss: 0, extras: 0 });
   });
 });
 
