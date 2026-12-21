@@ -33,6 +33,11 @@ function timeOf(step: NoteEvent | number): number {
   return typeof step === 'number' ? step : step.timeMs;
 }
 
+/** The grade of the first chart note judged, past any extra press before it. */
+function noteGrade(judgements: readonly Judgement[]): string | undefined {
+  return judgements.find(({ grade }) => grade !== 'extra')?.grade;
+}
+
 describe('grades', () => {
   it.each([
     [0, 'perfect'],
@@ -53,7 +58,10 @@ describe('grades', () => {
 
   it.each([849, 1151])('gives a miss and an extra for a press at %i, 1 ms past ok', (timeMs) => {
     const { judgements, summary } = run([note('a', 60, 1000)], [on(60, timeMs)]);
-    expect(judgements).toEqual([{ noteId: 'a', grade: 'miss' }]);
+    const miss = { noteId: 'a', grade: 'miss' };
+    const extra = { grade: 'extra', pitch: 60, timeMs };
+    // The early press comes before the note's last chance, the late one after it.
+    expect(judgements).toEqual(timeMs < 1000 ? [extra, miss] : [miss, extra]);
     expect(summary).toMatchObject({ miss: 1, extras: 1 });
   });
 
@@ -114,7 +122,7 @@ describe('matching', () => {
       { noteId: 'l', grade: 'perfect', errorMs: 10 },
       { noteId: 'r', grade: 'perfect', errorMs: 10 },
     ]);
-    expect(summary).toEqual({ perfect: 2, good: 0, ok: 0, miss: 0, extras: 0, accuracy: 1 });
+    expect(summary).toEqual({ perfect: 2, good: 0, ok: 0, miss: 0, extras: 0, inTime: 1 });
   });
 
   it('plays a unison of three with one press and leaves the rest of the chord', () => {
@@ -130,7 +138,7 @@ describe('matching', () => {
     expect(run(chart, [on(60, 1000), on(64, 1000)]).summary).toMatchObject({
       perfect: 4,
       extras: 0,
-      accuracy: 1,
+      inTime: 1,
     });
   });
 
@@ -152,7 +160,7 @@ describe('matching', () => {
     expect(run(chart, [on(60, 1000), on(60, 1001)]).summary).toMatchObject({
       perfect: 2,
       extras: 0,
-      accuracy: 1,
+      inTime: 1,
     });
   });
 
@@ -161,7 +169,11 @@ describe('matching', () => {
       [note('a', 60, 1000)],
       [on(61, 1000), on(60, 1000), on(60, 1010)],
     );
-    expect(judgements).toEqual([{ noteId: 'a', grade: 'perfect', errorMs: 0 }]);
+    expect(judgements).toEqual([
+      { grade: 'extra', pitch: 61, timeMs: 1000 },
+      { noteId: 'a', grade: 'perfect', errorMs: 0 },
+      { grade: 'extra', pitch: 60, timeMs: 1010 },
+    ]);
     expect(summary).toMatchObject({ perfect: 1, miss: 0, extras: 2 });
   });
 
@@ -198,7 +210,7 @@ describe('misses', () => {
       { noteId: 'a', grade: 'miss' },
       { noteId: 'b', grade: 'miss' },
     ]);
-    expect(summary).toMatchObject({ miss: 2, extras: 0, accuracy: 0 });
+    expect(summary).toMatchObject({ miss: 2, extras: 0, inTime: 0 });
   });
 
   it('still allows a press after advancing to the last moment of the window', () => {
@@ -226,7 +238,7 @@ describe('speed', () => {
     [151, 'miss'],
   ])('keeps the windows in real time at half speed: %i ms is %s', (error, grade) => {
     for (const timeMs of [2000 - error, 2000 + error]) {
-      expect(run(chart, [on(60, timeMs)], { speed: 0.5 }).judgements[0]?.grade).toBe(grade);
+      expect(noteGrade(run(chart, [on(60, timeMs)], { speed: 0.5 }).judgements)).toBe(grade);
     }
   });
 
@@ -262,7 +274,7 @@ describe('bounds that floating point cannot hit exactly', () => {
         { noteId: 'a', grade, errorMs: bound - startMs / speed },
       ]);
       expect(at(bound).summary.extras).toBe(0);
-      expect(at(past).judgements[0]?.grade).toBe(worse);
+      expect(noteGrade(at(past).judgements)).toBe(worse);
     },
   );
 
@@ -308,34 +320,39 @@ describe('replay', () => {
     const events = [...MIXED_EVENTS, on(60, 1910)];
     const advances = Array.from({ length: 250 }, (_, i) => i * 10 - 100);
     const plain = run(chart, events);
-    expect(plain.judgements).toHaveLength(chart.length);
+    expect(plain.judgements).toHaveLength(chart.length + plain.summary.extras);
     expect(run(chart, events, { advances })).toEqual(plain);
   });
 });
 
 describe('summary', () => {
   it('matches the hand-computed values for a mixed run', () => {
-    // (1 + 0.75 + 0.5) / (4 notes + 1 extra)
+    // 3 hits / 4 notes; the extra does not count.
     expect(run(MIXED_CHART, MIXED_EVENTS).summary).toEqual({
       perfect: 1,
       good: 1,
       ok: 1,
       miss: 1,
       extras: 1,
-      accuracy: 0.45,
+      inTime: 0.75,
     });
   });
 
-  it('counts unjudged notes in the accuracy while the run goes on', () => {
+  it('takes the share in time over the notes judged so far, not the whole chart', () => {
     const judge = new Judge(MIXED_CHART);
+    expect(judge.summary().inTime).toBeUndefined();
     judge.play(on(60, 0));
-    expect(judge.summary()).toMatchObject({ perfect: 1, miss: 0, accuracy: 0.25 });
+    expect(judge.summary().inTime).toBe(1);
+    judge.play(on(70, 100));
+    expect(judge.summary()).toMatchObject({ extras: 1, inTime: 1 });
+    judge.advance(651);
+    expect(judge.summary()).toMatchObject({ perfect: 1, miss: 1, inTime: 0.5 });
   });
 
-  it('gives an empty chart an accuracy of 1, or 0 with extras', () => {
-    const none = { perfect: 0, good: 0, ok: 0, miss: 0 };
-    expect(run([], []).summary).toEqual({ ...none, extras: 0, accuracy: 1 });
-    expect(run([], [on(60, 0), on(62, 0)]).summary).toEqual({ ...none, extras: 2, accuracy: 0 });
+  it('has no share in time for an empty chart, with or without extras', () => {
+    const none = { perfect: 0, good: 0, ok: 0, miss: 0, inTime: undefined };
+    expect(run([], []).summary).toStrictEqual({ ...none, extras: 0 });
+    expect(run([], [on(60, 0), on(62, 0)]).summary).toStrictEqual({ ...none, extras: 2 });
   });
 });
 
