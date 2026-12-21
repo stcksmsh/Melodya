@@ -23,6 +23,12 @@ export interface TimingWindows {
 
 export const DEFAULT_WINDOWS: TimingWindows = Object.freeze({ perfect: 50, good: 100, ok: 150 });
 
+/**
+ * Slack for comparing times. Dividing by the speed rounds the due time, which could
+ * otherwise push a press that is exactly on an inclusive bound just outside it.
+ */
+const TOLERANCE_MS = 1e-6;
+
 export interface RunSettings {
   /** Playback speed: 1 (the default) is the written tempo, 0.5 is half speed. */
   readonly speed?: number;
@@ -60,7 +66,8 @@ interface PendingNote {
 export class Judge {
   /** Unjudged notes in due order. */
   readonly #pending: PendingNote[];
-  readonly #windows: TimingWindows;
+  /** The run's windows, each widened by the tolerance so that every comparison agrees. */
+  readonly #limits: TimingWindows;
   readonly #noteCount: number;
   readonly #counts: Record<Grade, number> = { perfect: 0, good: 0, ok: 0, miss: 0 };
   #extras = 0;
@@ -74,7 +81,11 @@ export class Judge {
     }
     assertWindows(windows);
     assertChart(chart);
-    this.#windows = { ...windows };
+    this.#limits = {
+      perfect: windows.perfect + TOLERANCE_MS,
+      good: windows.good + TOLERANCE_MS,
+      ok: windows.ok + TOLERANCE_MS,
+    };
     this.#noteCount = chart.length;
     // The id breaks ties so that the order of the input never changes the result.
     this.#pending = [...chart]
@@ -100,7 +111,7 @@ export class Judge {
       throw new RangeError(`Time must be finite and not before ${this.#nowMs}, got ${timeMs}`);
     }
     this.#nowMs = timeMs;
-    const firstAlive = this.#pending.findIndex((note) => timeMs - note.dueMs <= this.#windows.ok);
+    const firstAlive = this.#pending.findIndex((note) => timeMs - note.dueMs <= this.#limits.ok);
     const missed = this.#pending.splice(0, firstAlive === -1 ? this.#pending.length : firstAlive);
     this.#counts.miss += missed.length;
     return missed.map((note) => ({ noteId: note.id, grade: 'miss' }));
@@ -122,8 +133,8 @@ export class Judge {
     let errorMs = Infinity;
     for (const note of this.#pending) {
       const error = timeMs - note.dueMs;
-      if (error < -this.#windows.ok) break;
-      if (note.pitch === pitch && Math.abs(error) < Math.abs(errorMs)) {
+      if (error < -this.#limits.ok) break;
+      if (note.pitch === pitch && Math.abs(error) < Math.abs(errorMs) - TOLERANCE_MS) {
         nearest = note;
         errorMs = error;
       }
@@ -137,8 +148,8 @@ export class Judge {
 
   /** Grade for an absolute error already known to be within the `ok` window. */
   #gradeOf(distanceMs: number): Grade {
-    if (distanceMs <= this.#windows.perfect) return 'perfect';
-    return distanceMs <= this.#windows.good ? 'good' : 'ok';
+    if (distanceMs <= this.#limits.perfect) return 'perfect';
+    return distanceMs <= this.#limits.good ? 'good' : 'ok';
   }
 }
 

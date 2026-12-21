@@ -188,6 +188,49 @@ describe('speed', () => {
   });
 });
 
+describe('bounds that floating point cannot hit exactly', () => {
+  // Each due time or error is off by a rounding step, e.g. 1100 / 1.1 = 999.9999999999999.
+  it.each([
+    { speed: 1.1, startMs: 1100, bound: 1150, past: 1151, grade: 'ok', worse: 'miss' },
+    { speed: 1.1, startMs: 110, bound: 150, past: 151, grade: 'perfect', worse: 'good' },
+    { speed: 1.1, startMs: 110, bound: 200, past: 201, grade: 'good', worse: 'ok' },
+    { speed: 0.7, startMs: 350, bound: 350, past: 349, grade: 'ok', worse: 'miss' },
+    { speed: 0.7, startMs: 350, bound: 450, past: 449, grade: 'perfect', worse: 'good' },
+    {
+      speed: 1,
+      startMs: 16333.333333333334,
+      bound: 16333.333333333334 + 150,
+      past: 16333.333333333334 + 151,
+      grade: 'ok',
+      worse: 'miss',
+    },
+  ])(
+    'grades $startMs at speed $speed as $grade on the bound and $worse 1 ms past it',
+    ({ speed, startMs, bound, past, grade, worse }) => {
+      const chart = [note('a', 60, startMs)];
+      const at = (timeMs: number) => run(chart, [on(60, timeMs)], { speed });
+      expect(at(bound).judgements).toEqual([
+        { noteId: 'a', grade, errorMs: bound - startMs / speed },
+      ]);
+      expect(at(bound).summary.extras).toBe(0);
+      expect(at(past).judgements[0]?.grade).toBe(worse);
+    },
+  );
+
+  it('does not miss a note on an advance to the ok bound, only 1 ms later', () => {
+    const judge = new Judge([note('a', 60, 1100)], { speed: 1.1 });
+    expect(judge.advance(1150)).toEqual([]);
+    expect(judge.advance(1151)).toEqual([{ noteId: 'a', grade: 'miss' }]);
+  });
+
+  it('gives a tie to the earlier note when rounding puts the later one nearer', () => {
+    const chart = [note('z', 60, 170), note('a', 60, 270)];
+    expect(new Judge(chart, { speed: 1.1 }).play(on(60, 200))).toEqual([
+      { noteId: 'z', grade: 'perfect', errorMs: 200 - 170 / 1.1 },
+    ]);
+  });
+});
+
 /** One of each outcome: perfect, good, ok, miss and extra. */
 const MIXED_CHART = [note('a', 60, 0), note('b', 62, 500), note('c', 64, 1000), note('d', 65, 1500)];
 const MIXED_EVENTS = [on(60, -20), off(60, 180), on(62, 580), on(70, 700), on(64, 1140), off(64, 1900)];
