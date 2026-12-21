@@ -1,0 +1,6 @@
+node_modules/
+dist/
+.tsbuild/
+.claude/tmp/
+.claude/worktrees/
+*.local
